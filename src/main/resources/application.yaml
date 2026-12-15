@@ -50,3 +50,10 @@ security:
 
 server:
   port: 8080
+
+springdoc:
+  swagger-ui:
+    csrf:
+      enabled: true
+      cookie-name: XSRF-TOKEN
+      header-name: X-XSRF-TOKEN
