@@ -67,7 +67,7 @@ public class AuthController {
 
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<Void>> refresh(
-            @CookieValue(name = CookieUtil.REFRESH_COOKIE_NAME, required = false) String refreshToken
+            @Parameter(hidden = true) @CookieValue(name = CookieUtil.REFRESH_COOKIE_NAME, required = false) String refreshToken
     ) {
         AuthTokens tokens = authService.refreshToken(refreshToken);
 
@@ -79,7 +79,7 @@ public class AuthController {
 
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(
-            @CookieValue(name = CookieUtil.REFRESH_COOKIE_NAME, required = false) String refreshToken
+            @Parameter(hidden = true) @CookieValue(name = CookieUtil.REFRESH_COOKIE_NAME, required = false) String refreshToken
     ) {
         log.info("POST /api/v1/auth/logout request received");
 

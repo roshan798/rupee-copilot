@@ -54,12 +54,12 @@
   - [x] Permit `/api/v1/auth/**` and `/api/v1/test`; require authentication for everything else.
 
 ### 2C. Auth DTOs, Service & Controller
-- [ ] **Create Java `record` DTOs** in `dto/auth/`:
-  - [ ] `RegisterRequest(String fullName, String email, String password)` with `@NotBlank`, `@Email`, `@Size(min = 8)`.
-  - [ ] `LoginRequest(String email, String password)`.
-  - [ ] `AuthResponse(String accessToken, String email, String fullName)`.
-- [ ] **Implement `AuthService` & `AuthController`** (`/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/users/me`).
-- [ ] **Learning Checkpoint:**
+- [x] **Create Java `record` DTOs** in `dto/auth/`:
+  - [x] `RegisterRequest(String fullName, String email, String password)` with `@NotBlank`, `@Email`, `@Size(min = 8)`.
+  - [x] `LoginRequest(String email, String password)`.
+  - [x] `AuthResponse(String accessToken, String email, String fullName)`.
+- [x] **Implement `AuthService` & `AuthController`** (`/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/users/me`).
+- [x] **Learning Checkpoint:**
   - *Trace the full request lifecycle: Filter → SecurityContext → Controller → Service → BCrypt → Repository. Test protected `/api/v1/users/me` with and without a JWT.*
 
 ---
