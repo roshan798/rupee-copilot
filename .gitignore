@@ -33,3 +33,6 @@ build/
 .vscode/
 
 /logs
+
+application.yaml
+application.properties
