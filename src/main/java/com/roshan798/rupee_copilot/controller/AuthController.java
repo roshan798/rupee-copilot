@@ -4,6 +4,7 @@ import com.roshan798.rupee_copilot.dto.*;
 import com.roshan798.rupee_copilot.security.CookieUtil;
 import com.roshan798.rupee_copilot.security.CustomUserDetails;
 import com.roshan798.rupee_copilot.service.AuthService;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,8 +42,9 @@ public class AuthController {
                 .body(ApiResponse.ok("Login successful", authResult.user()));
     }
 
+    @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/signup")
-    ResponseEntity<ApiResponse<?>> signup(@Valid @RequestBody SignupRequest req) {
+    ResponseEntity<ApiResponse<UserResponse>> signup(@Valid @RequestBody SignupRequest req) {
         log.info("POST /api/v1/auth/signup request received for email={}", req.email());
         AuthResult authResult = authService.signup(req.fullName(), req.email(), req.password());
         ResponseCookie accessTokenCookie = cookieUtil.createAccessTokenCookie(authResult.tokens().accessToken());
@@ -57,7 +59,7 @@ public class AuthController {
     }
 
     @GetMapping("/csrf")
-    public ResponseEntity<ApiResponse<Void>> getCsrfToken(CsrfToken csrfToken) {
+    public ResponseEntity<ApiResponse<Void>> getCsrfToken(@Parameter(hidden = true) CsrfToken csrfToken) {
         // Accessing csrfToken.getToken() forces Spring Security to materialize and write the XSRF-TOKEN cookie
         csrfToken.getToken();
         return ResponseEntity.ok(ApiResponse.ok("CSRF token initialized", null));
