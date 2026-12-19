@@ -34,5 +34,11 @@ build/
 
 /logs
 
+### Secrets & Environment ###
+.env
+.env.*
+!.env.example
 application.yaml
 application.properties
+application-*.yaml
+application-*.properties

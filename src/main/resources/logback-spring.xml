@@ -39,7 +39,7 @@
     </appender>
 
     <!-- Package-Specific Log Levels -->
-    <logger name="org.roshan798.rupeecopilot" level="DEBUG" additivity="false">
+    <logger name="com.roshan798.rupee_copilot" level="DEBUG" additivity="false">
         <appender-ref ref="CONSOLE"/>
         <appender-ref ref="ASYNC_FILE"/>
     </logger>

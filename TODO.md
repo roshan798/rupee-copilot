@@ -157,3 +157,48 @@
   - **Planned Fix:**
     1. Inject `HandlerExceptionResolver` (`@Qualifier("handlerExceptionResolver")`) into `JwtAuthFilter` and delegate caught JWT/auth exceptions via `resolver.resolveException(request, response, null, ex)` so `GlobalExceptionHandler` formats them into `ApiResponse.fail(...)`.
     2. Configure custom `AuthenticationEntryPoint` and `AccessDeniedHandler` beans in `SecurityConfig` to either delegate to `HandlerExceptionResolver` or serialize `ApiResponse.fail(...)` directly with `ObjectMapper` (`application/json`).
+
+
+
+
+
+
+
+
+
+
+## Stage 5.5: Scheduled & Batch Jobs (`@Scheduled`)
+*Goal: Automate recurring finances, proactive alerts, DB housekeeping, and future RAG syncing.*
+
+- [ ] **Enable Scheduling Infrastructure**
+  - [ ] Add `@EnableScheduling` to `CacheConfig.java` (alongside `@EnableCaching` and `@EnableAsync`).
+  - [ ] Create `scheduler/` package for periodic jobs.
+  - [ ] *(Optional — Multi-instance safety)* Add ShedLock with a PostgreSQL lock table so duplicate jobs never run across multiple instances.
+
+- [ ] **Recurring Transactions Engine** *(High Priority)*
+  - [ ] Create `RecurringTransaction` entity & table (`amount`, `category_id`, `merchant`, `payment_method`, `frequency`, `next_run_date`, `active`, `user_id`).
+  - [ ] Build CRUD endpoints (`POST/GET/PUT/DELETE /api/v1/recurring`).
+  - [ ] Implement `RecurringTransactionScheduler` (`@Scheduled(cron = "0 5 0 * * *")`):
+    - [ ] Query rows where `next_run_date <= today AND active = true`.
+    - [ ] Insert generated entries into `expenses`.
+    - [ ] Evict Caffeine `dashboardSummary` cache for affected users.
+    - [ ] Advance `next_run_date` based on `frequency`.
+
+- [ ] **Expired Token & Audit Log Cleanup** *(High Priority)*
+  - [ ] Implement `MaintenanceScheduler` (`@Scheduled(cron = "0 0 3 * * *")`):
+    - [ ] Bulk-delete expired/revoked refresh tokens.
+    - [ ] Prune or archive `activity_audit_logs` older than 90/180 days.
+
+- [ ] **Budget Alert & Anomaly Digest**
+  - [ ] Add `notifications` table (or email integration) for proactive alerts.
+  - [ ] Schedule daily/weekly job to flag `monthly_budgets` crossing `WARNING` (>80%) or `EXCEEDED` (>100%).
+  - [ ] Detect spending spikes against the previous 30-day average and generate weekly digest summaries.
+
+- [ ] **Monthly Financial Snapshot / Rollover Job**
+  - [ ] Create `monthly_snapshots` table (`user_id`, `month`, `year`, `total_income`, `total_spent`, `savings_rate`, `top_category`, `top_merchant`).
+  - [ ] Schedule job on the 1st of every month to persist the prior month's final summary.
+  - [ ] *(Optional)* Auto-clone previous month's `monthly_budgets` into the new month.
+
+- [ ] **Stage 6 Prep: Vector Embedding Sync Job**
+  - [ ] Add `embedded` boolean flag (default `false`) to `expenses`.
+  - [ ] Schedule background job to batch-embed un-synced expenses with `userId` metadata into `pgvector` and mark `embedded = true`.

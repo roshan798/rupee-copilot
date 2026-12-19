@@ -10,6 +10,7 @@ import com.roshan798.rupee_copilot.entity.CategoryType;
 import com.roshan798.rupee_copilot.entity.MonthlyBudget;
 import com.roshan798.rupee_copilot.entity.User;
 import com.roshan798.rupee_copilot.exception.ResourceNotFoundException;
+import com.roshan798.rupee_copilot.rag.RagSyncEvent;
 import com.roshan798.rupee_copilot.repository.CategoryRepo;
 import com.roshan798.rupee_copilot.repository.ExpenseRepo;
 import com.roshan798.rupee_copilot.repository.MonthlyBudgetRepo;
@@ -17,6 +18,7 @@ import com.roshan798.rupee_copilot.repository.UserRepo;
 import com.roshan798.rupee_copilot.service.BudgetService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +40,7 @@ public class BudgetServiceImpl implements BudgetService {
     private final ExpenseRepo expenseRepo;
     private final CategoryRepo categoryRepo;
     private final UserRepo userRepo;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional
@@ -74,6 +77,12 @@ public class BudgetServiceImpl implements BudgetService {
         log.info("Set budget id={} (limit={}, categoryId={}, {}/{}) for userId={}",
                 saved.getId(), saved.getLimitAmount(), request.categoryId(),
                 request.month(), request.year(), userId);
+
+        eventPublisher.publishEvent(new RagSyncEvent(userId,
+                RagSyncEvent.EntityType.BUDGET,
+                saved.getId(),
+                RagSyncEvent.Action.UPSERT)
+        );
 
         YearMonth ym = YearMonth.of(request.year(), request.month());
         BigDecimal spent = calculateSpentForBudget(userId, saved, ym.atDay(1), ym.atEndOfMonth());

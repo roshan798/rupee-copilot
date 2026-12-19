@@ -65,6 +65,13 @@ public class SecurityConfig {
                                 "/swagger-ui/**",
                                 "/swagger-ui.html"
                         ).permitAll()
+                        .requestMatchers(
+                                "/api/v1/auth/**",
+                                "/api/v1/test",
+                                "/actuator/health",
+                                "/actuator/prometheus",
+                                "/actuator/startup"
+                        ).permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole(Role.ADMIN.name())
                         .anyRequest().hasAnyRole(Role.USER.name(), Role.ADMIN.name())
                 )

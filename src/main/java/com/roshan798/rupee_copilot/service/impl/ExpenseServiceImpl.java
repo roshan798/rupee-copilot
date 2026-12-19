@@ -11,6 +11,7 @@ import com.roshan798.rupee_copilot.entity.CategoryType;
 import com.roshan798.rupee_copilot.entity.Expense;
 import com.roshan798.rupee_copilot.entity.User;
 import com.roshan798.rupee_copilot.exception.ResourceNotFoundException;
+import com.roshan798.rupee_copilot.rag.RagSyncEvent;
 import com.roshan798.rupee_copilot.repository.CategoryRepo;
 import com.roshan798.rupee_copilot.repository.ExpenseRepo;
 import com.roshan798.rupee_copilot.repository.UserRepo;
@@ -18,6 +19,7 @@ import com.roshan798.rupee_copilot.service.ExpenseService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
@@ -37,6 +39,7 @@ public class ExpenseServiceImpl implements ExpenseService {
     private final CategoryRepo categoryRepo;
     private final UserRepo userRepo;
     private final ExpenseRepo expenseRepo;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional
@@ -57,6 +60,13 @@ public class ExpenseServiceImpl implements ExpenseService {
                 .build();
 
         Expense savedExpense = expenseRepo.save(expense);
+
+        eventPublisher.publishEvent(new RagSyncEvent(userId,
+                RagSyncEvent.EntityType.EXPENSE,
+                savedExpense.getId(),
+                RagSyncEvent.Action.UPSERT)
+        );
+
         log.info("Created expense id={} (amount={}, categoryId={}) for userId={}",
                 savedExpense.getId(), savedExpense.getAmount(), category.getId(), userId);
 
@@ -123,6 +133,11 @@ public class ExpenseServiceImpl implements ExpenseService {
         }
 
         Expense updated = expenseRepo.save(expense);
+        eventPublisher.publishEvent(new RagSyncEvent(userId,
+                RagSyncEvent.EntityType.EXPENSE,
+                updated.getId(),
+                RagSyncEvent.Action.UPSERT)
+        );
         log.info("Updated expense id={} for userId={}", updated.getId(), userId);
 
         return ExpenseResponse.from(updated);
@@ -135,6 +150,12 @@ public class ExpenseServiceImpl implements ExpenseService {
     public void deleteExpense(Long userId, Long expenseId) {
         Expense expense = findOwnedExpense(userId, expenseId);
         expenseRepo.delete(expense);
+
+        eventPublisher.publishEvent(new RagSyncEvent(userId,
+                RagSyncEvent.EntityType.EXPENSE,
+                expenseId,
+                RagSyncEvent.Action.DELETE)
+        );
         log.info("Deleted expense id={} for userId={}", expenseId, userId);
     }
 
