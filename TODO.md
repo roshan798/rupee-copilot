@@ -68,25 +68,25 @@
 *Goal: Let an authenticated user organize spending categories and log daily transactions using `BigDecimal` for financial accuracy.*
 
 ### 3A. Category Management
-- [ ] **Create `Category` Entity**:
-  - [ ] Fields: `id`, `name` (e.g., *Food, Rent, Transport, Investments, Shopping*), `type` (`EXPENSE` or `INCOME`), `isSystemDefault` (boolean), and `@ManyToOne(fetch = FetchType.LAZY) UserAccount user` (nullable for global defaults).
-- [ ] **Seed Default Categories**:
-  - [ ] Use a `CommandLineRunner` (or `ApplicationRunner`) in `config/` to insert standard Indian personal-finance categories if the table is empty.
-- [ ] **Build `CategoryController` & `CategoryService`**:
-  - [ ] `GET /api/v1/categories` (returns system defaults + user's custom categories).
-  - [ ] `POST /api/v1/categories` (create a custom category).
+- [x] **Create `Category` Entity**:
+  - [x] Fields: `id`, `name` (e.g., *Food, Rent, Transport, Investments, Shopping*), `type` (`EXPENSE` or `INCOME`), `isSystemDefault` (boolean), and `@ManyToOne(fetch = FetchType.LAZY) UserAccount user` (nullable for global defaults).
+- [x] **Seed Default Categories**:
+  - [x] Use a `CommandLineRunner` (or `ApplicationRunner`) in `config/` to insert standard Indian personal-finance categories if the table is empty.
+- [x] **Build `CategoryController` & `CategoryService`**:
+  - [x] `GET /api/v1/categories` (returns system defaults + user's custom categories).
+  - [x] `POST /api/v1/categories` (create a custom category).
 
 ### 3B. Expense & Income Ledger
-- [ ] **Create `Expense` Entity**:
-  - [ ] Fields: `id`, `amount` (`BigDecimal` with `precision = 12, scale = 2` — *never use `double` for money*), `description`, `merchant`, `paymentMethod` (`UPI`, `CARD`, `CASH`, `NET_BANKING`), `transactionDate` (`LocalDate`), `createdAt`.
-  - [ ] Relationships: `@ManyToOne(fetch = FetchType.LAZY) UserAccount user` and `@ManyToOne(fetch = FetchType.LAZY) Category category`.
-- [ ] **Create `ExpenseRepository`**:
-  - [ ] Custom JPQL / derived queries: find by `userId` and `transactionDate` between start/end dates, filter by `categoryId`, and sum total spending per category.
-- [ ] **Build `ExpenseService` & `ExpenseController`**:
-  - [ ] `POST /api/v1/expenses` (log a transaction).
-  - [ ] `GET /api/v1/expenses` (support pagination `Pageable`, month/year filter, and category filter).
-  - [ ] `PUT /api/v1/expenses/{id}` & `DELETE /api/v1/expenses/{id}` (verify ownership before modifying!).
-- [ ] **Learning Checkpoint:**
+- [x] **Create `Expense` Entity**:
+  - [x] Fields: `id`, `amount` (`BigDecimal` with `precision = 12, scale = 2` — *never use `double` for money*), `description`, `merchant`, `paymentMethod` (`UPI`, `CARD`, `CASH`, `NET_BANKING`), `transactionDate` (`LocalDate`), `createdAt`.
+  - [x] Relationships: `@ManyToOne(fetch = FetchType.LAZY) UserAccount user` and `@ManyToOne(fetch = FetchType.LAZY) Category category`.
+- [x] **Create `ExpenseRepository`**:
+  - [x] Custom JPQL / derived queries: find by `userId` and `transactionDate` between start/end dates, filter by `categoryId`, and sum total spending per category.
+- [x] **Build `ExpenseService` & `ExpenseController`**:
+  - [x] `POST /api/v1/expenses` (log a transaction).
+  - [x] `GET /api/v1/expenses` (support pagination `Pageable`, month/year filter, and category filter).
+  - [x] `PUT /api/v1/expenses/{id}` & `DELETE /api/v1/expenses/{id}` (verify ownership before modifying!).
+- [x] **Learning Checkpoint:**
   - *Understand why `FetchType.LAZY` prevents N+1 queries, why `BigDecimal` avoids floating-point rounding bugs, and how Spring Data `Pageable` works.*
 
 ---
@@ -94,18 +94,18 @@
 ## Stage 4: Monthly Budgets & Financial Analytics
 *Goal: Add spending limits, alerts, and summary dashboards—plus caching for fast read performance.*
 
-- [ ] **Create `MonthlyBudget` Entity**:
-  - [ ] Fields: `id`, `month` (`int` 1–12), `year` (`int`), `limitAmount` (`BigDecimal`), `user` (`@ManyToOne`), `category` (`@ManyToOne`, nullable if overall monthly budget).
-  - [ ] Add a database unique constraint on `(user_id, category_id, month, year)`.
-- [ ] **Implement `BudgetService` & `BudgetController`**:
-  - [ ] `POST /api/v1/budgets` (set or update a monthly limit).
-  - [ ] `GET /api/v1/budgets/status?month=12&year=2026` (returns limit, actual spent, remaining balance, percentage used, and status: `SAFE`, `WARNING` > 80%, or `EXCEEDED` > 100%).
-- [ ] **Build Dashboard Summary Endpoint**:
-  - [ ] `GET /api/v1/analytics/summary?month=12&year=2026` returning total spent, category-wise breakdown, top merchants, and month-over-month comparison.
-- [ ] **Add Caffeine Caching**:
-  - [ ] Add `spring-boot-starter-cache` and `com.github.ben-manes.caffeine:caffeine`.
-  - [ ] Cache dashboard summaries (`@Cacheable`) and evict (`@CacheEvict`) whenever an expense is added, updated, or deleted.
-- [ ] **Learning Checkpoint:**
+- [x] **Create `MonthlyBudget` Entity**:
+  - [x] Fields: `id`, `month` (`int` 1–12), `year` (`int`), `limitAmount` (`BigDecimal`), `user` (`@ManyToOne`), `category` (`@ManyToOne`, nullable if overall monthly budget).
+  - [x] Add a database unique constraint on `(user_id, category_id, month, year)`.
+- [x] **Implement `BudgetService` & `BudgetController`**:
+  - [x] `POST /api/v1/budgets` (set or update a monthly limit).
+  - [x] `GET /api/v1/budgets/status?month=12&year=2026` (returns limit, actual spent, remaining balance, percentage used, and status: `SAFE`, `WARNING` > 80%, or `EXCEEDED` > 100%).
+- [x] **Build Dashboard Summary Endpoint**:
+  - [x] `GET /api/v1/analytics/summary?month=12&year=2026` returning total spent, category-wise breakdown, top merchants, and month-over-month comparison.
+- [x] **Add Caffeine Caching**:
+  - [x] Add `spring-boot-starter-cache` and `com.github.ben-manes.caffeine:caffeine`.
+  - [x] Cache dashboard summaries (`@Cacheable`) and evict (`@CacheEvict`) whenever an expense is added, updated, or deleted.
+- [x **Learning Checkpoint:**
   - *Learn cache-aside pattern (`@Cacheable` / `@CacheEvict`) and writing JPQL aggregate projections (`SUM`, `GROUP BY`) directly into Java records.*
 
 ---
@@ -113,12 +113,12 @@
 ## Stage 5: Audit Logging & AOP (Cross-Cutting Concerns)
 *Goal: Automatically record sensitive actions (login, budget changes, expense deletions) without cluttering business services.*
 
-- [ ] **Create `ActivityAuditLog` Entity**:
-  - [ ] Fields: `id`, `userId`, `action` (e.g., `EXPENSE_DELETED`), `entityType`, `entityId`, `details`, `timestamp`.
-- [ ] **Create Custom Annotation `@Auditable(action = "...")`** in `aspect/`.
-- [ ] **Implement `AuditAspect` (`@Aspect`, `@Component`)**:
-  - [ ] Intercept methods annotated with `@Auditable` after successful execution and save an `ActivityAuditLog` entry asynchronously (`@Async`).
-- [ ] **Learning Checkpoint:**
+- [x] **Create `ActivityAuditLog` Entity**:
+  - [x] Fields: `id`, `userId`, `action` (e.g., `EXPENSE_DELETED`), `entityType`, `entityId`, `details`, `timestamp`.
+- [x] **Create Custom Annotation `@Auditable(action = "...")`** in `aspect/`.
+- [x] **Implement `AuditAspect` (`@Aspect`, `@Component`)**:
+  - [x] Intercept methods annotated with `@Auditable` after successful execution and save an `ActivityAuditLog` entry asynchronously (`@Async`).
+- [x] **Learning Checkpoint:**
   - *Understand Aspect-Oriented Programming (AOP), JoinPoints, and how Spring proxies intercept method calls.*
 
 ---

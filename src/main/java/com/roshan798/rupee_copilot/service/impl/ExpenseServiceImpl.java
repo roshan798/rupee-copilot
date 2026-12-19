@@ -1,5 +1,7 @@
 package com.roshan798.rupee_copilot.service.impl;
 
+import com.roshan798.rupee_copilot.aspect.Auditable;
+import com.roshan798.rupee_copilot.config.CacheConfig;
 import com.roshan798.rupee_copilot.dto.CategorySpendSummary;
 import com.roshan798.rupee_copilot.dto.CreateExpenseRequest;
 import com.roshan798.rupee_copilot.dto.ExpenseResponse;
@@ -15,6 +17,7 @@ import com.roshan798.rupee_copilot.repository.UserRepo;
 import com.roshan798.rupee_copilot.service.ExpenseService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
@@ -37,6 +40,8 @@ public class ExpenseServiceImpl implements ExpenseService {
 
     @Override
     @Transactional
+    @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY_CACHE, allEntries = true)
+    @Auditable(action = "EXPENSE_CREATED", entityType = "Expense")
     public ExpenseResponse createExpense(Long userId, CreateExpenseRequest request) {
         Category category = getAccessibleCategory(userId, request.categoryId());
         User userRef = userRepo.getReferenceById(userId);
@@ -92,6 +97,8 @@ public class ExpenseServiceImpl implements ExpenseService {
 
     @Override
     @Transactional
+    @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY_CACHE, allEntries = true)
+    @Auditable(action = "EXPENSE_UPDATED", entityType = "Expense")
     public ExpenseResponse updateExpense(Long userId, Long expenseId, UpdateExpenseRequest request) {
         Expense expense = findOwnedExpense(userId, expenseId);
 
@@ -123,6 +130,8 @@ public class ExpenseServiceImpl implements ExpenseService {
 
     @Override
     @Transactional
+    @CacheEvict(value = CacheConfig.DASHBOARD_SUMMARY_CACHE, allEntries = true)
+    @Auditable(action = "EXPENSE_DELETED", entityType = "Expense")
     public void deleteExpense(Long userId, Long expenseId) {
         Expense expense = findOwnedExpense(userId, expenseId);
         expenseRepo.delete(expense);

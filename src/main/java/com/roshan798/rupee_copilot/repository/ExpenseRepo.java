@@ -1,8 +1,8 @@
 package com.roshan798.rupee_copilot.repository;
 
-//import com.roshan798.rupee_copilot.dto.CategorySpendSummary;
 
 import com.roshan798.rupee_copilot.dto.CategorySpendSummary;
+import com.roshan798.rupee_copilot.dto.MerchantSpendSummary;
 import com.roshan798.rupee_copilot.entity.CategoryType;
 import com.roshan798.rupee_copilot.entity.Expense;
 import org.springframework.data.domain.Page;
@@ -27,16 +27,16 @@ public interface ExpenseRepo extends JpaRepository<Expense, Long> {
                     SELECT e FROM Expense e
                     JOIN FETCH e.category c
                     WHERE e.user.userId = :userId
-                      AND (:startDate IS NULL OR e.transactionDate >= :startDate)
-                      AND (:endDate IS NULL OR e.transactionDate <= :endDate)
-                      AND (:categoryId IS NULL OR c.id = :categoryId)
+                      AND (CAST(:startDate AS date) IS NULL OR e.transactionDate >= :startDate)
+                      AND (CAST(:endDate AS date) IS NULL OR e.transactionDate <= :endDate)
+                      AND (CAST(:categoryId AS long) IS NULL OR c.id = :categoryId)
                     """,
             countQuery = """
                     SELECT COUNT(e) FROM Expense e
                     WHERE e.user.userId = :userId
-                      AND (:startDate IS NULL OR e.transactionDate >= :startDate)
-                      AND (:endDate IS NULL OR e.transactionDate <= :endDate)
-                      AND (:categoryId IS NULL OR e.category.id = :categoryId)
+                      AND (CAST(:startDate AS date) IS NULL OR e.transactionDate >= :startDate)
+                      AND (CAST(:endDate AS date) IS NULL OR e.transactionDate <= :endDate)
+                      AND (CAST(:categoryId AS long) IS NULL OR e.category.id = :categoryId)
                     """
     )
     Page<Expense> findExpensesWithFilters(
@@ -85,4 +85,28 @@ public interface ExpenseRepo extends JpaRepository<Expense, Long> {
 
     // Category deletion guard (for CategoryServiceImpl.deleteCustomCategory)
     boolean existsByCategory_Id(Long categoryId);
+
+    // Top merchants by spend within a date range (use PageRequest.of(0, 5) for top 5)
+    @Query("""
+            SELECT new com.roshan798.rupee_copilot.dto.MerchantSpendSummary(
+                e.merchant,
+                SUM(e.amount),
+                COUNT(e.id)
+            )
+            FROM Expense e
+            WHERE e.user.userId = :userId
+              AND e.category.type = :type
+              AND e.transactionDate BETWEEN :startDate AND :endDate
+              AND e.merchant IS NOT NULL
+              AND TRIM(e.merchant) <> ''
+            GROUP BY e.merchant
+            ORDER BY SUM(e.amount) DESC
+            """)
+    List<MerchantSpendSummary> findTopMerchantsBetweenDates(
+            @Param("userId") Long userId,
+            @Param("type") CategoryType type,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            Pageable pageable
+    );
 }
