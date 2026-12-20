@@ -1,5 +1,6 @@
 package com.roshan798.rupee_copilot.service;
 
+import com.roshan798.rupee_copilot.dto.copilot.ConversationSummaryDto;
 import com.roshan798.rupee_copilot.dto.copilot.CopilotAskRequest;
 import com.roshan798.rupee_copilot.dto.copilot.CopilotAskResponse;
 import com.roshan798.rupee_copilot.dto.copilot.CopilotMessageDto;
@@ -17,4 +18,8 @@ public interface CopilotService {
     Map<String, Object> cancelAction(Long userId, UUID actionId);
 
     List<CopilotMessageDto> getConversationMessages(Long userId, String conversationId);
+
+    List<ConversationSummaryDto> getConversations(Long userId);
+
+    void deleteConversation(Long userId, String conversationId);
 }

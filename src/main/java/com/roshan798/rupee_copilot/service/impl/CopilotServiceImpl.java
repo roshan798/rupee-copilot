@@ -6,10 +6,12 @@ import com.roshan798.rupee_copilot.dto.ExpenseResponse;
 import com.roshan798.rupee_copilot.dto.copilot.*;
 import com.roshan798.rupee_copilot.entity.CopilotChatMessage;
 import com.roshan798.rupee_copilot.entity.CopilotChatMessage.MessageRole;
+import com.roshan798.rupee_copilot.entity.CopilotConversation;
 import com.roshan798.rupee_copilot.entity.PaymentMethod;
 import com.roshan798.rupee_copilot.entity.PendingCopilotAction;
 import com.roshan798.rupee_copilot.entity.PendingCopilotAction.ActionStatus;
 import com.roshan798.rupee_copilot.entity.PendingCopilotAction.ActionType;
+import com.roshan798.rupee_copilot.repository.CopilotConversationRepo;
 import com.roshan798.rupee_copilot.repository.PendingCopilotActionRepo;
 import com.roshan798.rupee_copilot.service.CopilotService;
 import com.roshan798.rupee_copilot.service.ExpenseService;
@@ -43,6 +45,7 @@ public class CopilotServiceImpl implements CopilotService {
     private final TransactionDraftAgent transactionDraftAgent;
     private final PendingCopilotActionRepo pendingActionRepo;
     private final ExpenseService expenseService;
+    private final CopilotConversationRepo conversationRepo;
 
     /**
      * Main multi-agent entry point:
@@ -52,11 +55,29 @@ public class CopilotServiceImpl implements CopilotService {
      * 4. Persist both USER and ASSISTANT turns in copilot_chat_memory
      */
     public CopilotAskResponse ask(Long userId, CopilotAskRequest request) {
-        String conversationId = (request.conversationId() == null || request.conversationId().isBlank())
-                ? UUID.randomUUID().toString()
-                : request.conversationId().trim();
 
         String question = request.question().trim();
+        boolean isNew = request.conversationId() == null || request.conversationId().isBlank();
+        String conversationId;
+
+        if (isNew) {
+            UUID newId = UUID.randomUUID();
+            String title = question.length() > 50 ? question.substring(0, 47) + "..." : question;
+            conversationRepo.save(CopilotConversation.builder()
+                    .id(newId)
+                    .userId(userId)
+                    .title(title)
+                    .build());
+            conversationId = newId.toString();
+        } else {
+            conversationId = request.conversationId().trim();
+            conversationRepo.findByIdAndUserId(UUID.fromString(conversationId), userId)
+                    .ifPresent(conv -> {
+                        conv.setUpdatedAt(Instant.now());
+                        conversationRepo.save(conv);
+                    });
+        }
+
         String memoryKey = memoryService.toKey(userId, conversationId);
 
         // Fetch recent turns BEFORE appending the current question
@@ -73,7 +94,7 @@ public class CopilotServiceImpl implements CopilotService {
         PendingActionDto pendingAction = null;
 
         switch (intent) {
-            case GENERAL -> answer = generalAgent.respond(question, agentHistory);
+            case GENERAL -> answer = generalAgent.respond(userId, question, agentHistory);
             case ANALYTICS -> answer = analyticsAgent.respond(userId, question, agentHistory);
             case ACTION -> {
                 TransactionDraftAgent.DraftOutcome outcome =
@@ -81,7 +102,7 @@ public class CopilotServiceImpl implements CopilotService {
                 answer = outcome.answer();
                 pendingAction = outcome.pendingAction();
             }
-            default -> answer = generalAgent.respond(question, agentHistory);
+            default -> answer = generalAgent.respond(userId, question, agentHistory);
         }
 
         // Persist conversation turn after agent completes
@@ -190,6 +211,27 @@ public class CopilotServiceImpl implements CopilotService {
         return memoryService.history(memoryKey).stream()
                 .map(CopilotMessageDto::from)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ConversationSummaryDto> getConversations(Long userId) {
+        return conversationRepo.findByUserIdOrderByUpdatedAtDesc(userId).stream()
+                .map(ConversationSummaryDto::from)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public void deleteConversation(Long userId, String conversationId) {
+        UUID convId = UUID.fromString(conversationId.trim());
+        CopilotConversation conv = conversationRepo.findByIdAndUserId(convId, userId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Conversation not found"
+                ));
+        String memoryKey = memoryService.toKey(userId, convId.toString());
+        memoryService.clear(memoryKey);
+        conversationRepo.delete(conv);
     }
 
     private ExpenseResponse executeLedgerCreate(

@@ -1,6 +1,7 @@
 package com.roshan798.rupee_copilot.controller;
 
 import com.roshan798.rupee_copilot.dto.ApiResponse;
+import com.roshan798.rupee_copilot.dto.copilot.ConversationSummaryDto;
 import com.roshan798.rupee_copilot.dto.copilot.CopilotAskRequest;
 import com.roshan798.rupee_copilot.dto.copilot.CopilotAskResponse;
 import com.roshan798.rupee_copilot.dto.copilot.CopilotMessageDto;
@@ -68,5 +69,24 @@ public class CopilotController {
         List<CopilotMessageDto> messages =
                 copilotService.getConversationMessages(principal.getUserId(), conversationId);
         return ResponseEntity.ok(ApiResponse.ok("Conversation messages fetched successfully", messages));
+    }
+
+    @GetMapping("/conversations")
+    public ResponseEntity<ApiResponse<List<ConversationSummaryDto>>> getConversations(
+            @AuthenticationPrincipal CustomUserDetails principal
+    ) {
+        log.info("GET /api/v1/copilot/conversations for userId={}", principal.getUserId());
+        List<ConversationSummaryDto> conversations = copilotService.getConversations(principal.getUserId());
+        return ResponseEntity.ok(ApiResponse.ok("Conversations fetched successfully", conversations));
+    }
+
+    @DeleteMapping("/conversations/{conversationId}")
+    public ResponseEntity<ApiResponse<Void>> deleteConversation(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable String conversationId
+    ) {
+        log.info("DELETE /api/v1/copilot/conversations/{} for userId={}", conversationId, principal.getUserId());
+        copilotService.deleteConversation(principal.getUserId(), conversationId);
+        return ResponseEntity.ok(ApiResponse.ok("Conversation deleted successfully", null));
     }
 }

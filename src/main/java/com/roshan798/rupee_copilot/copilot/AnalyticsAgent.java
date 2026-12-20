@@ -1,6 +1,7 @@
 package com.roshan798.rupee_copilot.copilot;
 
 import com.roshan798.rupee_copilot.rag.FinanceCopilotTools;
+import com.roshan798.rupee_copilot.rag.UserProfileTool;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
@@ -22,14 +23,17 @@ public class AnalyticsAgent {
     private final ChatClient geminiChatClient;
     private final QuestionAnswerAdvisor qaAdvisor;
     private final FinanceCopilotTools financeCopilotTools;
+    private final UserProfileTool userProfileTool;
 
     public AnalyticsAgent(
             @Qualifier("geminiChatClient") ChatClient geminiChatClient,
             VectorStore vectorStore,
-            FinanceCopilotTools financeCopilotTools
+            FinanceCopilotTools financeCopilotTools,
+            UserProfileTool userProfileTool
     ) {
         this.geminiChatClient = geminiChatClient;
         this.financeCopilotTools = financeCopilotTools;
+        this.userProfileTool = userProfileTool;
         this.qaAdvisor = QuestionAnswerAdvisor.builder(vectorStore)
                 .searchRequest(SearchRequest.builder()
                         .topK(6)
@@ -60,7 +64,7 @@ public class AnalyticsAgent {
                 .user(question)
                 .advisors(qaAdvisor)
                 .advisors(a -> a.param(QuestionAnswerAdvisor.FILTER_EXPRESSION, filterExpression))
-                .tools(financeCopilotTools)
+                .tools(financeCopilotTools, userProfileTool)
                 .toolContext(Map.of("userId", userId))
                 .call()
                 .content();

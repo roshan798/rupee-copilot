@@ -1,5 +1,6 @@
 package com.roshan798.rupee_copilot.copilot;
 
+import com.roshan798.rupee_copilot.rag.UserProfileTool;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.Message;
@@ -7,18 +8,23 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Component
 public class GeneralAgent {
 
     private final ChatClient groqChatClient;
+    private final UserProfileTool userProfileTool;
 
-    public GeneralAgent(@Qualifier("groqChatClient") ChatClient groqChatClient) {
+    public GeneralAgent(@Qualifier("groqChatClient") ChatClient groqChatClient,
+                        UserProfileTool userProfileTool
+    ) {
         this.groqChatClient = groqChatClient;
+        this.userProfileTool = userProfileTool;
     }
 
-    public String respond(String question, List<Message> history) {
+    public String respond(Long userId,String question, List<Message> history) {
         log.debug("GeneralAgent handling request (history size={})", history.size());
 
         // TODO
@@ -34,6 +40,8 @@ public class GeneralAgent {
                 .system(systemPrompt)
                 .messages(history)
                 .user(question)
+                .tools(userProfileTool)
+                .toolContext(Map.of("userId", userId))
                 .call()
                 .content();
     }
