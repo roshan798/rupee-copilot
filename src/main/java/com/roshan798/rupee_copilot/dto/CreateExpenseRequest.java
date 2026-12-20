@@ -2,10 +2,12 @@ package com.roshan798.rupee_copilot.dto;
 
 import com.roshan798.rupee_copilot.entity.PaymentMethod;
 import jakarta.validation.constraints.*;
+import lombok.Builder;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
+@Builder
 public record CreateExpenseRequest(
 
         @NotNull(message = "Amount is required")

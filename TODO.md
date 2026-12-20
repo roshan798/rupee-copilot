@@ -202,3 +202,18 @@
 - [ ] **Stage 6 Prep: Vector Embedding Sync Job**
   - [ ] Add `embedded` boolean flag (default `false`) to `expenses`.
   - [ ] Schedule background job to batch-embed un-synced expenses with `userId` metadata into `pgvector` and mark `embedded = true`.
+
+## 6. LLM Observability & Tracing (Spring AI + OpenTelemetry)
+
+Similar to LangSmith in Node.js LangChain, Spring AI emits built-in **Micrometer + OpenTelemetry** observations (`gen_ai.client.operation`, `spring.ai.advisor`, `spring.ai.tool`) covering prompts, token usage, latency, RAG retrieval, and `@Tool` execution.
+
+### Options
+- **Quick Local Debugging (`SimpleLoggerAdvisor`):** Zero external setup—logs prompts, advisor context, and model responses directly to the console during development.
+- **Full Tracing UI — Langfuse (Recommended) / LangSmith:** Export Spring AI OpenTelemetry spans via **Arconia OpenTelemetry** (`arconia-opentelemetry-spring-boot-starter` + `arconia-opentelemetry-ai-semantic-conventions`) to visually inspect nested multi-agent traces (`CopilotRouterAgent` → `GeneralAgent` / `AnalyticsAgent` / `TransactionDraftAgent` → `@Tool` calls).
+
+### Checklist
+- [ ] Add `SimpleLoggerAdvisor` (dev profile only) for instant prompt/response inspection in logs
+- [ ] Add Micrometer / OpenTelemetry + Arconia AI semantic conventions starter
+- [ ] Configure OTLP exporter endpoint & auth headers via `.env` (Langfuse or LangSmith)
+- [ ] Enable prompt/response capture **only in non-prod profiles** (privacy default: Spring AI omits financial prompt/tool payloads unless opted in)
+- [ ] Verify a full multi-agent trace shows router classification, `QuestionAnswerAdvisor` timing, `@Tool` execution, and token counts (`input_tokens`, `output_tokens`, `total_tokens`)
