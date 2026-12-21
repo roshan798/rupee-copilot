@@ -10,9 +10,12 @@ import com.roshan798.rupee_copilot.service.CopilotService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import reactor.core.publisher.Flux;
 
 import java.util.List;
 import java.util.Map;
@@ -35,6 +38,16 @@ public class CopilotController {
                 principal.getUserId(), request.conversationId());
         CopilotAskResponse response = copilotService.ask(principal.getUserId(), request);
         return ResponseEntity.ok(ApiResponse.ok("Copilot response generated", response));
+    }
+
+    @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> askStream(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @Valid @RequestBody CopilotAskRequest request
+    ) {
+        log.info("POST /api/v1/copilot/ask/stream for userId={}, conversationId={}",
+                principal.getUserId(), request.conversationId());
+        return copilotService.askStream(principal.getUserId(), request);
     }
 
     @PostMapping("/actions/{actionId}/confirm")

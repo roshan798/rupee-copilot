@@ -67,18 +67,17 @@ public class TransactionDraftAgent {
         LocalDate today = LocalDate.now();
 
         // TODO: Move system prompt into a .st resource template (e.g. classpath:prompts/transaction-draft.st)
-        String systemPrompt = // In systemPrompt:
-                """
-                        You extract a transaction draft (EXPENSE or INCOME) from the user's message and conversation history.
-                        Today's date is %s.
-                        - First call listCategories to get the user's real categories and match the closest categoryId & categoryName.
-                        - Default date to today (%s) if not specified.
-                        - Extract merchant if mentioned (e.g., "Domino's", "Swiggy", "Amazon"); otherwise leave null.
-                        - Extract paymentMethod if mentioned; if not mentioned, leave it null (it will default to UPI).
-                        - If amount is missing, <= 0, or the transaction type/category is ambiguous, set missingField
-                          to a short description of what is missing (e.g. "amount", "category").
-                        - Otherwise set missingField to null.
-                        """.formatted(today, today);
+        String systemPrompt = """
+                You extract a transaction draft (EXPENSE or INCOME) from the user's message and conversation history.
+                Today's date is %s.
+                - First call listCategories to get the user's real categories and match the closest categoryId & categoryName.
+                - Default date to today (%s) if not specified.
+                - Extract merchant if mentioned (e.g., "Domino's", "Swiggy", "Amazon"); otherwise leave it empty ("").
+                - Extract paymentMethod if mentioned; if not mentioned, default to UPI.
+                - If amount is missing, <= 0, or the transaction type/category is ambiguous, set missingField
+                  to a short description of what is missing (e.g. "amount", "category").
+                - Otherwise set missingField to "" (empty string). Never put the literal word "null" in missingField.
+                """.formatted(today, today);
 
         // Pass userId strictly via ToolContext so the LLM cannot override or guess another tenant's ID
         DraftTransaction draft = geminiChatClient.prompt()
@@ -88,21 +87,31 @@ public class TransactionDraftAgent {
                 .tools(categoryLookupTool)
                 .toolContext(Map.of("userId", userId))
                 .call()
-                .entity(DraftTransaction.class);
+                .entity(DraftTransaction.class, spec -> spec
+                        .useProviderStructuredOutput()
+                        .validateSchema());
 
         // Guard against null deserialization from the model
+// Guard against null deserialization from the model
         if (draft == null) {
             return new DraftOutcome("Could you share the amount, category, and whether this is an expense or income?", null);
         }
 
+        // Normalize missingField (Gemini may return literal "null" or "none" when schema requires a string)
+        String rawMissing = draft.missingField() != null ? draft.missingField().trim() : "";
+        boolean hasMissingField = !rawMissing.isEmpty()
+                && !rawMissing.equalsIgnoreCase("null")
+                && !rawMissing.equalsIgnoreCase("none");
+
         // If any required field is missing/invalid, ask the user to clarify instead of saving a draft
-        if (draft.missingField() != null && !draft.missingField().isBlank()
+        if (hasMissingField
                 || draft.type() == null
                 || draft.amount() == null || draft.amount().compareTo(BigDecimal.ZERO) <= 0
                 || draft.categoryId() == null) {
-            String missing = draft.missingField() != null ? draft.missingField() : "amount, type, and category";
+            String missing = hasMissingField ? rawMissing : "amount, type, and category";
             return new DraftOutcome("Got it! Before I prepare the draft, could you confirm the " + missing + "?", null);
         }
+
 
         ActionType actionType = draft.type() == CategoryType.INCOME
                 ? ActionType.ADD_INCOME
@@ -113,7 +122,10 @@ public class TransactionDraftAgent {
         String desc = draft.description() != null ? draft.description() : draft.categoryName();
 
         // Build JSONB payload stored in pending_copilot_actions
-        String merchant = draft.merchant() != null ? draft.merchant().trim() : null;
+        String rawMerchant = draft.merchant() != null ? draft.merchant().trim() : "";
+        String merchant = (!rawMerchant.isEmpty() && !rawMerchant.equalsIgnoreCase("null"))
+                ? rawMerchant
+                : null;
         PaymentMethod paymentMethod = draft.paymentMethod() != null ? draft.paymentMethod() : PaymentMethod.UPI;
 
         Map<String, Object> payload = new HashMap<>();

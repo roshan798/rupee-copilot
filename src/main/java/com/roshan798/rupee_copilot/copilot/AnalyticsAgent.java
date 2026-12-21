@@ -11,6 +11,7 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.Ordered;
 import org.springframework.stereotype.Component;
+import reactor.core.publisher.Flux;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -22,6 +23,15 @@ public class AnalyticsAgent {
 
     private final ChatClient geminiChatClient;
     private final QuestionAnswerAdvisor qaAdvisor;
+    // TODO
+    String systemPrompt = """
+            You are Rupee Copilot's Finance Analyst (currency: INR / ₹).
+            Today's date is %s.
+            - Use retrieved context for notes, descriptions, and budget policies.
+            - ALWAYS call the available tools (getMonthlySpendingByCategory, getRemainingBudget)
+              for exact totals, category sums, or remaining budgets. Never guess numbers.
+            - Keep answers concise, clear, and grounded in the returned data.
+            """;
     private final FinanceCopilotTools financeCopilotTools;
     private final UserProfileTool userProfileTool;
 
@@ -45,21 +55,12 @@ public class AnalyticsAgent {
 
     public String respond(Long userId, String question, List<Message> history) {
         LocalDate today = LocalDate.now();
-        // TODO
-        String systemPrompt = """
-                You are Rupee Copilot's Finance Analyst (currency: INR / ₹).
-                Today's date is %s.
-                - Use retrieved context for notes, descriptions, and budget policies.
-                - ALWAYS call the available tools (getMonthlySpendingByCategory, getRemainingBudget)
-                  for exact totals, category sums, or remaining budgets. Never guess numbers.
-                - Keep answers concise, clear, and grounded in the returned data.
-                """.formatted(today);
 
         String filterExpression = "userId == '" + userId + "'";
         log.debug("AnalyticsAgent handling userId={}, filter={}", userId, filterExpression);
 
         return geminiChatClient.prompt()
-                .system(systemPrompt)
+                .system(systemPrompt.formatted(today))
                 .messages(history)
                 .user(question)
                 .advisors(qaAdvisor)
@@ -67,6 +68,19 @@ public class AnalyticsAgent {
                 .tools(financeCopilotTools, userProfileTool)
                 .toolContext(Map.of("userId", userId))
                 .call()
+                .content();
+    }
+
+    public Flux<String> stream(Long userId, String question, List<Message> history) {
+        LocalDate today = LocalDate.now();
+        return geminiChatClient.prompt()
+                .system(systemPrompt.formatted(today))
+                .messages(history)
+                .user(question)
+                .advisors(a -> a.param(QuestionAnswerAdvisor.FILTER_EXPRESSION, "userId == '" + userId + "'"))
+                .tools(financeCopilotTools, userProfileTool)
+                .toolContext(Map.of("userId", userId))
+                .stream()
                 .content();
     }
 }

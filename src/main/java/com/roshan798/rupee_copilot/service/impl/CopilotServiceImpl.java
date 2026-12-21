@@ -19,13 +19,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import reactor.core.publisher.Flux;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -46,38 +50,20 @@ public class CopilotServiceImpl implements CopilotService {
     private final PendingCopilotActionRepo pendingActionRepo;
     private final ExpenseService expenseService;
     private final CopilotConversationRepo conversationRepo;
+    private final ObjectMapper objectMapper;
 
     /**
-     * Main multi-agent entry point:
+     * Main multi-agent entry point (synchronous):
      * 1. Load recent memory scoped by "{userId}:{conversationId}"
      * 2. Route via Groq (GENERAL | ANALYTICS | ACTION)
-     * 3. Dispatch to the matching agent
+     * 3. Dispatch to each planned agent in order
      * 4. Persist both USER and ASSISTANT turns in copilot_chat_memory
      */
+    @Override
     public CopilotAskResponse ask(Long userId, CopilotAskRequest request) {
-
         String question = request.question().trim();
         boolean isNew = request.conversationId() == null || request.conversationId().isBlank();
-        String conversationId;
-
-        if (isNew) {
-            UUID newId = UUID.randomUUID();
-            String title = question.length() > 50 ? question.substring(0, 47) + "..." : question;
-            conversationRepo.save(CopilotConversation.builder()
-                    .id(newId)
-                    .userId(userId)
-                    .title(title)
-                    .build());
-            conversationId = newId.toString();
-        } else {
-            conversationId = request.conversationId().trim();
-            conversationRepo.findByIdAndUserId(UUID.fromString(conversationId), userId)
-                    .ifPresent(conv -> {
-                        conv.setUpdatedAt(Instant.now());
-                        conversationRepo.save(conv);
-                    });
-        }
-
+        String conversationId = resolveOrCreateConversation(userId, request.conversationId(), question, isNew);
         String memoryKey = memoryService.toKey(userId, conversationId);
 
         // Fetch recent turns BEFORE appending the current question
@@ -87,37 +73,51 @@ public class CopilotServiceImpl implements CopilotService {
         );
 
         RouteDecision decision = routerAgent.classify(question, routerHistory);
-        CopilotIntent intent = decision.intent();
-        log.debug("Copilot route for userId={}, conv={} -> {}", userId, conversationId, intent);
+        List<CopilotIntent> intents = decision.intents();
+        CopilotIntent primaryIntent = intents.getFirst();
+        log.debug("Copilot route for userId={}, conv={} -> {}", userId, conversationId, intents);
 
-        String answer;
+        StringBuilder fullAnswer = new StringBuilder();
         PendingActionDto pendingAction = null;
 
-        switch (intent) {
-            case GENERAL -> answer = generalAgent.respond(userId, question, agentHistory);
-            case ANALYTICS -> answer = analyticsAgent.respond(userId, question, agentHistory);
-            case ACTION -> {
-                TransactionDraftAgent.DraftOutcome outcome =
-                        transactionDraftAgent.draft(userId, conversationId, question, agentHistory);
-                answer = outcome.answer();
-                pendingAction = outcome.pendingAction();
+        for (CopilotIntent intent : intents) {
+            String stepAnswer;
+            switch (intent) {
+                case GENERAL -> stepAnswer = generalAgent.respond(userId, question, agentHistory);
+                case ANALYTICS -> stepAnswer = analyticsAgent.respond(userId, question, agentHistory);
+                case ACTION -> {
+                    TransactionDraftAgent.DraftOutcome outcome =
+                            transactionDraftAgent.draft(userId, conversationId, question, agentHistory);
+                    stepAnswer = outcome.answer();
+                    pendingAction = outcome.pendingAction();
+                }
+                default -> stepAnswer = generalAgent.respond(userId, question, agentHistory);
             }
-            default -> answer = generalAgent.respond(userId, question, agentHistory);
+
+            if (stepAnswer != null && !stepAnswer.isBlank()) {
+                if (!fullAnswer.isEmpty()) {
+                    fullAnswer.append("\n\n");
+                }
+                fullAnswer.append(stepAnswer);
+            }
         }
 
-        // Persist conversation turn after agent completes
+        String finalAnswer = fullAnswer.toString();
+
+        // Persist conversation turn after all agents complete
         memoryService.appendMessage(memoryKey, MessageRole.USER, question);
-        if (answer != null && !answer.isBlank()) {
-            memoryService.appendMessage(memoryKey, MessageRole.ASSISTANT, answer);
+        if (!finalAnswer.isBlank()) {
+            memoryService.appendMessage(memoryKey, MessageRole.ASSISTANT, finalAnswer);
         }
 
-        return new CopilotAskResponse(conversationId, intent, answer, pendingAction);
+        return new CopilotAskResponse(conversationId, primaryIntent, finalAnswer, pendingAction);
     }
 
     /**
      * Executes a PENDING expense/income draft after explicit human confirmation.
      * Uses an atomic DB update so double-clicks cannot create duplicate ledger rows.
      */
+    @Override
     @Transactional
     public Map<String, Object> confirmAction(Long userId, UUID actionId) {
         PendingCopilotAction action = pendingActionRepo.findByIdAndUserId(actionId, userId)
@@ -154,8 +154,7 @@ public class CopilotServiceImpl implements CopilotService {
                 ? PaymentMethod.valueOf(payload.get("paymentMethod").toString())
                 : PaymentMethod.UPI;
 
-        // Wire to your existing ExpenseService / IncomeService method signature here.
-        // Calling your service automatically publishes RagSyncEvent -> pgvector!
+        // Calling ExpenseService automatically publishes RagSyncEvent -> pgvector
         Object savedRecord = executeLedgerCreate(
                 userId, action.getActionType(), amount, categoryId, date, description, merchant, paymentMethod
         );
@@ -179,6 +178,7 @@ public class CopilotServiceImpl implements CopilotService {
     /**
      * Cancels a PENDING draft so it can never be executed later.
      */
+    @Override
     @Transactional
     public Map<String, Object> cancelAction(Long userId, UUID actionId) {
         PendingCopilotAction action = pendingActionRepo.findByIdAndUserId(actionId, userId)
@@ -205,6 +205,7 @@ public class CopilotServiceImpl implements CopilotService {
     /**
      * Returns full persisted chat history for the authenticated user's conversation.
      */
+    @Override
     @Transactional(readOnly = true)
     public List<CopilotMessageDto> getConversationMessages(Long userId, String conversationId) {
         String memoryKey = memoryService.toKey(userId, conversationId);
@@ -232,6 +233,157 @@ public class CopilotServiceImpl implements CopilotService {
         String memoryKey = memoryService.toKey(userId, convId.toString());
         memoryService.clear(memoryKey);
         conversationRepo.delete(conv);
+    }
+
+    /**
+     * Multi-intent SSE streaming entry point.
+     * Emits: meta -> (token | status | action)* -> done | error
+     */
+    @Override
+    public Flux<ServerSentEvent<String>> askStream(Long userId, CopilotAskRequest request) {
+        String question = request.question().trim();
+        boolean isNew = request.conversationId() == null || request.conversationId().isBlank();
+        String conversationId = resolveOrCreateConversation(userId, request.conversationId(), question, isNew);
+
+        String memoryKey = memoryService.toKey(userId, conversationId);
+        List<CopilotChatMessage> routerHistory = memoryService.recentMessages(memoryKey, ROUTER_HISTORY_LIMIT);
+        List<Message> agentHistory = memoryService.toSpringAiMessages(
+                memoryService.recentMessages(memoryKey, AGENT_HISTORY_LIMIT)
+        );
+
+        // 1. Route synchronously (returns ordered list of intents)
+        RouteDecision decision = routerAgent.classify(question, routerHistory);
+        List<CopilotIntent> intents = decision.intents();
+        CopilotIntent primaryIntent = intents.getFirst();
+        log.debug("Copilot stream route for userId={}, conv={} -> {}", userId, conversationId, intents);
+
+        ServerSentEvent<String> metaEvent = sseEvent("meta", Map.of(
+                "conversationId", conversationId,
+                "intent", primaryIntent.name(),
+                "intents", intents.stream().map(Enum::name).toList()
+        ));
+
+        StringBuilder fullAnswer = new StringBuilder();
+        List<Flux<ServerSentEvent<String>>> stepFluxes = new ArrayList<>();
+        stepFluxes.add(Flux.just(metaEvent));
+
+        for (int i = 0; i < intents.size(); i++) {
+            CopilotIntent intent = intents.get(i);
+            boolean isTransition = i > 0;
+
+            if (isTransition) {
+                stepFluxes.add(Flux.just(sseEvent("status", Map.of(
+                        "step", intent.name(),
+                        "label", statusLabelFor(intent)
+                ))));
+            }
+
+            if (intent == CopilotIntent.ACTION) {
+                // Keep ACTION synchronous for schema validation + DB save
+                Flux<ServerSentEvent<String>> actionFlux = Flux.defer(() -> {
+                    CopilotAskResponse actionResp = draftActionOnly(userId, conversationId, question, agentHistory);
+                    if (actionResp.answer() != null && !actionResp.answer().isBlank()) {
+                        if (!fullAnswer.isEmpty()) {
+                            fullAnswer.append("\n\n");
+                        }
+                        fullAnswer.append(actionResp.answer());
+                    }
+                    return Flux.just(sseEvent("action", actionResp));
+                });
+                stepFluxes.add(actionFlux);
+            } else {
+                // Stream GENERAL or ANALYTICS token-by-token
+                Flux<String> tokenFlux = (intent == CopilotIntent.GENERAL)
+                        ? generalAgent.stream(userId, question, agentHistory)
+                        : analyticsAgent.stream(userId, question, agentHistory);
+
+                Flux<ServerSentEvent<String>> textStep = Flux.defer(() -> {
+                    if (!fullAnswer.isEmpty()) {
+                        fullAnswer.append("\n\n");
+                    }
+                    return tokenFlux
+                            .doOnNext(fullAnswer::append)
+                            .map(chunk -> sseEvent("token", Map.of("text", chunk)));
+                });
+                stepFluxes.add(textStep);
+            }
+        }
+
+        // Persist once all steps finish, then emit done
+        Flux<ServerSentEvent<String>> finalizeFlux = Flux.defer(() -> {
+            memoryService.appendMessage(memoryKey, MessageRole.USER, question);
+            if (!fullAnswer.isEmpty()) {
+                memoryService.appendMessage(memoryKey, MessageRole.ASSISTANT, fullAnswer.toString());
+            }
+            return Flux.just(sseEvent("done", Map.of(
+                    "conversationId", conversationId,
+                    "intent", primaryIntent.name(),
+                    "intents", intents.stream().map(Enum::name).toList()
+            )));
+        });
+
+        stepFluxes.add(finalizeFlux);
+
+        return Flux.concat(stepFluxes)
+                .onErrorResume(ex -> {
+                    log.error("Streaming error for conversationId={}", conversationId, ex);
+                    return Flux.just(sseEvent("error", Map.of("message", "Failed to generate response")));
+                });
+    }
+
+    private String statusLabelFor(CopilotIntent intent) {
+        return switch (intent) {
+            case ACTION -> "Now preparing your transaction draft...";
+            case ANALYTICS -> "Now analyzing your financial data...";
+            case GENERAL -> "Now putting together the explanation...";
+        };
+    }
+
+    /**
+     * Drafts an action WITHOUT appending to memory yet (askStream persists the combined reply at the end).
+     */
+    private CopilotAskResponse draftActionOnly(
+            Long userId,
+            String conversationId,
+            String question,
+            List<Message> agentHistory
+    ) {
+        TransactionDraftAgent.DraftOutcome outcome =
+                transactionDraftAgent.draft(userId, conversationId, question, agentHistory);
+        return new CopilotAskResponse(conversationId, CopilotIntent.ACTION, outcome.answer(), outcome.pendingAction());
+    }
+
+    private ServerSentEvent<String> sseEvent(String eventName, Object data) {
+        try {
+            return ServerSentEvent.<String>builder()
+                    .event(eventName)
+                    .data(objectMapper.writeValueAsString(data))
+                    .build();
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to serialize SSE payload for event=" + eventName, e);
+        }
+    }
+
+    private String resolveOrCreateConversation(Long userId, String reqConversationId, String question, boolean isNew) {
+        String conversationId;
+        if (isNew) {
+            UUID newId = UUID.randomUUID();
+            String title = question.length() > 50 ? question.substring(0, 47) + "..." : question;
+            conversationRepo.save(CopilotConversation.builder()
+                    .id(newId)
+                    .userId(userId)
+                    .title(title)
+                    .build());
+            conversationId = newId.toString();
+        } else {
+            conversationId = reqConversationId.trim();
+            conversationRepo.findByIdAndUserId(UUID.fromString(conversationId), userId)
+                    .ifPresent(conv -> {
+                        conv.setUpdatedAt(Instant.now());
+                        conversationRepo.save(conv);
+                    });
+        }
+        return conversationId;
     }
 
     private ExpenseResponse executeLedgerCreate(
