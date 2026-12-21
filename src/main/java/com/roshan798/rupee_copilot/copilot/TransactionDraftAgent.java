@@ -1,5 +1,6 @@
 package com.roshan798.rupee_copilot.copilot;
 
+import com.roshan798.rupee_copilot.copilot.advisor.UsageTrackingAdvisor;
 import com.roshan798.rupee_copilot.dto.copilot.DraftTransaction;
 import com.roshan798.rupee_copilot.dto.copilot.PendingActionDto;
 import com.roshan798.rupee_copilot.entity.CategoryType;
@@ -23,6 +24,7 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Extracts a structured EXPENSE/INCOME draft from natural language and persists it
@@ -84,6 +86,7 @@ public class TransactionDraftAgent {
                 .system(systemPrompt)
                 .messages(history)
                 .user(question)
+                .advisors(UsageTrackingAdvisor.context(userId, conversationId, "ACTION"))
                 .tools(categoryLookupTool)
                 .toolContext(Map.of("userId", userId))
                 .call()
@@ -92,7 +95,6 @@ public class TransactionDraftAgent {
                         .validateSchema());
 
         // Guard against null deserialization from the model
-// Guard against null deserialization from the model
         if (draft == null) {
             return new DraftOutcome("Could you share the amount, category, and whether this is an expense or income?", null);
         }
@@ -111,7 +113,6 @@ public class TransactionDraftAgent {
             String missing = hasMissingField ? rawMissing : "amount, type, and category";
             return new DraftOutcome("Got it! Before I prepare the draft, could you confirm the " + missing + "?", null);
         }
-
 
         ActionType actionType = draft.type() == CategoryType.INCOME
                 ? ActionType.ADD_INCOME

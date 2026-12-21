@@ -1,5 +1,6 @@
 package com.roshan798.rupee_copilot.copilot;
 
+import com.roshan798.rupee_copilot.copilot.advisor.UsageTrackingAdvisor;
 import com.roshan798.rupee_copilot.rag.FinanceCopilotTools;
 import com.roshan798.rupee_copilot.rag.UserProfileTool;
 import lombok.extern.slf4j.Slf4j;
@@ -16,6 +17,7 @@ import reactor.core.publisher.Flux;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Slf4j
 @Component
@@ -23,7 +25,9 @@ public class AnalyticsAgent {
 
     private final ChatClient geminiChatClient;
     private final QuestionAnswerAdvisor qaAdvisor;
-    // TODO
+    private final FinanceCopilotTools financeCopilotTools;
+    private final UserProfileTool userProfileTool;
+
     String systemPrompt = """
             You are Rupee Copilot's Finance Analyst (currency: INR / ₹).
             Today's date is %s.
@@ -32,8 +36,6 @@ public class AnalyticsAgent {
               for exact totals, category sums, or remaining budgets. Never guess numbers.
             - Keep answers concise, clear, and grounded in the returned data.
             """;
-    private final FinanceCopilotTools financeCopilotTools;
-    private final UserProfileTool userProfileTool;
 
     public AnalyticsAgent(
             @Qualifier("geminiChatClient") ChatClient geminiChatClient,
@@ -53,17 +55,17 @@ public class AnalyticsAgent {
                 .build();
     }
 
-    public String respond(Long userId, String question, List<Message> history) {
+    public String respond(Long userId, String conversationId, String question, List<Message> history) {
         LocalDate today = LocalDate.now();
-
         String filterExpression = "userId == '" + userId + "'";
-        log.debug("AnalyticsAgent handling userId={}, filter={}", userId, filterExpression);
+        log.debug("AnalyticsAgent respond: userId={}, conversationId={}, filter={}", userId, conversationId, filterExpression);
 
         return geminiChatClient.prompt()
                 .system(systemPrompt.formatted(today))
                 .messages(history)
                 .user(question)
                 .advisors(qaAdvisor)
+                .advisors(UsageTrackingAdvisor.context(userId, conversationId, "ANALYTICS"))
                 .advisors(a -> a.param(QuestionAnswerAdvisor.FILTER_EXPRESSION, filterExpression))
                 .tools(financeCopilotTools, userProfileTool)
                 .toolContext(Map.of("userId", userId))
@@ -71,13 +73,18 @@ public class AnalyticsAgent {
                 .content();
     }
 
-    public Flux<String> stream(Long userId, String question, List<Message> history) {
+    public Flux<String> stream(Long userId, String conversationId, String question, List<Message> history) {
         LocalDate today = LocalDate.now();
+        String filterExpression = "userId == '" + userId + "'";
+        log.debug("AnalyticsAgent stream: userId={}, conversationId={}, filter={}", userId, conversationId, filterExpression);
+
         return geminiChatClient.prompt()
                 .system(systemPrompt.formatted(today))
                 .messages(history)
                 .user(question)
-                .advisors(a -> a.param(QuestionAnswerAdvisor.FILTER_EXPRESSION, "userId == '" + userId + "'"))
+                .advisors(qaAdvisor)
+                .advisors(UsageTrackingAdvisor.context(userId, conversationId, "ANALYTICS"))
+                .advisors(a -> a.param(QuestionAnswerAdvisor.FILTER_EXPRESSION, filterExpression))
                 .tools(financeCopilotTools, userProfileTool)
                 .toolContext(Map.of("userId", userId))
                 .stream()

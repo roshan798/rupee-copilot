@@ -72,7 +72,7 @@ public class CopilotServiceImpl implements CopilotService {
                 memoryService.recentMessages(memoryKey, AGENT_HISTORY_LIMIT)
         );
 
-        RouteDecision decision = routerAgent.classify(question, routerHistory);
+        RouteDecision decision = routerAgent.classify(userId, conversationId, question, routerHistory);
         List<CopilotIntent> intents = decision.intents();
         CopilotIntent primaryIntent = intents.getFirst();
         log.debug("Copilot route for userId={}, conv={} -> {}", userId, conversationId, intents);
@@ -83,15 +83,15 @@ public class CopilotServiceImpl implements CopilotService {
         for (CopilotIntent intent : intents) {
             String stepAnswer;
             switch (intent) {
-                case GENERAL -> stepAnswer = generalAgent.respond(userId, question, agentHistory);
-                case ANALYTICS -> stepAnswer = analyticsAgent.respond(userId, question, agentHistory);
+                case GENERAL -> stepAnswer = generalAgent.respond(userId, conversationId, question, agentHistory);
+                case ANALYTICS -> stepAnswer = analyticsAgent.respond(userId, conversationId, question, agentHistory);
                 case ACTION -> {
                     TransactionDraftAgent.DraftOutcome outcome =
                             transactionDraftAgent.draft(userId, conversationId, question, agentHistory);
                     stepAnswer = outcome.answer();
                     pendingAction = outcome.pendingAction();
                 }
-                default -> stepAnswer = generalAgent.respond(userId, question, agentHistory);
+                default -> stepAnswer = generalAgent.respond(userId, conversationId, question, agentHistory);
             }
 
             if (stepAnswer != null && !stepAnswer.isBlank()) {
@@ -252,7 +252,7 @@ public class CopilotServiceImpl implements CopilotService {
         );
 
         // 1. Route synchronously (returns ordered list of intents)
-        RouteDecision decision = routerAgent.classify(question, routerHistory);
+        RouteDecision decision = routerAgent.classify(userId, conversationId, question, routerHistory);
         List<CopilotIntent> intents = decision.intents();
         CopilotIntent primaryIntent = intents.getFirst();
         log.debug("Copilot stream route for userId={}, conv={} -> {}", userId, conversationId, intents);
@@ -294,8 +294,8 @@ public class CopilotServiceImpl implements CopilotService {
             } else {
                 // Stream GENERAL or ANALYTICS token-by-token
                 Flux<String> tokenFlux = (intent == CopilotIntent.GENERAL)
-                        ? generalAgent.stream(userId, question, agentHistory)
-                        : analyticsAgent.stream(userId, question, agentHistory);
+                        ? generalAgent.stream(userId,conversationId, question, agentHistory)
+                        : analyticsAgent.stream(userId,conversationId, question, agentHistory);
 
                 Flux<ServerSentEvent<String>> textStep = Flux.defer(() -> {
                     if (!fullAnswer.isEmpty()) {
