@@ -10,7 +10,9 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
@@ -28,14 +30,8 @@ public class AnalyticsAgent {
     private final FinanceCopilotTools financeCopilotTools;
     private final UserProfileTool userProfileTool;
 
-    String systemPrompt = """
-            You are Rupee Copilot's Finance Analyst (currency: INR / ₹).
-            Today's date is %s.
-            - Use retrieved context for notes, descriptions, and budget policies.
-            - ALWAYS call the available tools (getMonthlySpendingByCategory, getRemainingBudget)
-              for exact totals, category sums, or remaining budgets. Never guess numbers.
-            - Keep answers concise, clear, and grounded in the returned data.
-            """;
+    @Value("classpath:prompts/analytics-system.st")
+    private Resource analyticsSystemPrompt;
 
     public AnalyticsAgent(
             @Qualifier("geminiChatClient") ChatClient geminiChatClient,
@@ -61,7 +57,9 @@ public class AnalyticsAgent {
         log.debug("AnalyticsAgent respond: userId={}, conversationId={}, filter={}", userId, conversationId, filterExpression);
 
         return geminiChatClient.prompt()
-                .system(systemPrompt.formatted(today))
+                .system(s -> s.text(analyticsSystemPrompt)
+                        .param("today", today)
+                )
                 .messages(history)
                 .user(question)
                 .advisors(qaAdvisor)
@@ -79,7 +77,9 @@ public class AnalyticsAgent {
         log.debug("AnalyticsAgent stream: userId={}, conversationId={}, filter={}", userId, conversationId, filterExpression);
 
         return geminiChatClient.prompt()
-                .system(systemPrompt.formatted(today))
+                .system(s -> s.text(analyticsSystemPrompt)
+                        .param("today", today)
+                )
                 .messages(history)
                 .user(question)
                 .advisors(qaAdvisor)

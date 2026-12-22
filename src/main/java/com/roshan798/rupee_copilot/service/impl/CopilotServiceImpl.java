@@ -13,6 +13,7 @@ import com.roshan798.rupee_copilot.entity.PendingCopilotAction.ActionStatus;
 import com.roshan798.rupee_copilot.entity.PendingCopilotAction.ActionType;
 import com.roshan798.rupee_copilot.repository.CopilotConversationRepo;
 import com.roshan798.rupee_copilot.repository.PendingCopilotActionRepo;
+import com.roshan798.rupee_copilot.service.AiExecutionStepService;
 import com.roshan798.rupee_copilot.service.CopilotService;
 import com.roshan798.rupee_copilot.service.ExpenseService;
 import lombok.RequiredArgsConstructor;
@@ -50,14 +51,15 @@ public class CopilotServiceImpl implements CopilotService {
     private final PendingCopilotActionRepo pendingActionRepo;
     private final ExpenseService expenseService;
     private final CopilotConversationRepo conversationRepo;
+    private final AiExecutionStepService aiExecutionStepService;
     private final ObjectMapper objectMapper;
 
     /**
      * Main multi-agent entry point (synchronous):
      * 1. Load recent memory scoped by "{userId}:{conversationId}"
      * 2. Route via Groq (GENERAL | ANALYTICS | ACTION)
-     * 3. Dispatch to each planned agent in order
-     * 4. Persist both USER and ASSISTANT turns in copilot_chat_memory
+     * 3. Dispatch to each planned agent in order while recording lightweight execution steps
+     * 4. Persist USER and ASSISTANT turns + save 7-day execution steps asynchronously
      */
     @Override
     public CopilotAskResponse ask(Long userId, CopilotAskRequest request) {
@@ -72,15 +74,34 @@ public class CopilotServiceImpl implements CopilotService {
                 memoryService.recentMessages(memoryKey, AGENT_HISTORY_LIMIT)
         );
 
+        // Collect lightweight, user-friendly execution steps for the UI (purged after 7 days)
+        List<ExecutionStepDto> steps = new ArrayList<>();
+
+        // 1. Classify intent via router agent (tracks tokens via UsageTrackingAdvisor)
         RouteDecision decision = routerAgent.classify(userId, conversationId, question, routerHistory);
         List<CopilotIntent> intents = decision.intents();
         CopilotIntent primaryIntent = intents.getFirst();
         log.debug("Copilot route for userId={}, conv={} -> {}", userId, conversationId, intents);
 
+        steps.add(new ExecutionStepDto(
+                steps.size() + 1,
+                "ROUTER",
+                "Routed request to " + formatIntentLabel(intents),
+                decision.reason()
+        ));
+
         StringBuilder fullAnswer = new StringBuilder();
         PendingActionDto pendingAction = null;
 
+        // 2. Dispatch each planned intent in order
         for (CopilotIntent intent : intents) {
+            steps.add(new ExecutionStepDto(
+                    steps.size() + 1,
+                    "AGENT",
+                    statusLabelFor(intent),
+                    intent.name()
+            ));
+
             String stepAnswer;
             switch (intent) {
                 case GENERAL -> stepAnswer = generalAgent.respond(userId, conversationId, question, agentHistory);
@@ -104,10 +125,15 @@ public class CopilotServiceImpl implements CopilotService {
 
         String finalAnswer = fullAnswer.toString();
 
-        // Persist conversation turn after all agents complete
+        // 3. Persist conversation turn after all agents complete
         memoryService.appendMessage(memoryKey, MessageRole.USER, question);
         if (!finalAnswer.isBlank()) {
-            memoryService.appendMessage(memoryKey, MessageRole.ASSISTANT, finalAnswer);
+            CopilotChatMessage savedAssistant =
+                    memoryService.appendMessage(memoryKey, MessageRole.ASSISTANT, finalAnswer);
+            // Save execution steps asynchronously so DB writes never block the response
+            if (savedAssistant != null && savedAssistant.getId() != null) {
+                aiExecutionStepService.saveStepsAsync(userId, conversationId, savedAssistant.getId(), steps);
+            }
         }
 
         return new CopilotAskResponse(conversationId, primaryIntent, finalAnswer, pendingAction);
@@ -204,6 +230,8 @@ public class CopilotServiceImpl implements CopilotService {
 
     /**
      * Returns full persisted chat history for the authenticated user's conversation.
+     * Note: You can batch-attach 7-day execution steps in the DTO using
+     * aiExecutionStepService.getStepsByMessageIds(...) once CopilotMessageDto includes `steps`.
      */
     @Override
     @Transactional(readOnly = true)
@@ -238,6 +266,7 @@ public class CopilotServiceImpl implements CopilotService {
     /**
      * Multi-intent SSE streaming entry point.
      * Emits: meta -> (token | status | action)* -> done | error
+     * Also records lightweight execution steps and saves them asynchronously after the stream finishes.
      */
     @Override
     public Flux<ServerSentEvent<String>> askStream(Long userId, CopilotAskRequest request) {
@@ -251,11 +280,20 @@ public class CopilotServiceImpl implements CopilotService {
                 memoryService.recentMessages(memoryKey, AGENT_HISTORY_LIMIT)
         );
 
+        List<ExecutionStepDto> steps = new ArrayList<>();
+
         // 1. Route synchronously (returns ordered list of intents)
         RouteDecision decision = routerAgent.classify(userId, conversationId, question, routerHistory);
         List<CopilotIntent> intents = decision.intents();
         CopilotIntent primaryIntent = intents.getFirst();
         log.debug("Copilot stream route for userId={}, conv={} -> {}", userId, conversationId, intents);
+
+        steps.add(new ExecutionStepDto(
+                steps.size() + 1,
+                "ROUTER",
+                "Routed request to " + formatIntentLabel(intents),
+                decision.reason()
+        ));
 
         ServerSentEvent<String> metaEvent = sseEvent("meta", Map.of(
                 "conversationId", conversationId,
@@ -271,6 +309,14 @@ public class CopilotServiceImpl implements CopilotService {
             CopilotIntent intent = intents.get(i);
             boolean isTransition = i > 0;
 
+            steps.add(new ExecutionStepDto(
+                    steps.size() + 1,
+                    "AGENT",
+                    statusLabelFor(intent),
+                    intent.name()
+            ));
+
+            // Emit live status event for multi-intent transitions
             if (isTransition) {
                 stepFluxes.add(Flux.just(sseEvent("status", Map.of(
                         "step", intent.name(),
@@ -294,8 +340,8 @@ public class CopilotServiceImpl implements CopilotService {
             } else {
                 // Stream GENERAL or ANALYTICS token-by-token
                 Flux<String> tokenFlux = (intent == CopilotIntent.GENERAL)
-                        ? generalAgent.stream(userId,conversationId, question, agentHistory)
-                        : analyticsAgent.stream(userId,conversationId, question, agentHistory);
+                        ? generalAgent.stream(userId, conversationId, question, agentHistory)
+                        : analyticsAgent.stream(userId, conversationId, question, agentHistory);
 
                 Flux<ServerSentEvent<String>> textStep = Flux.defer(() -> {
                     if (!fullAnswer.isEmpty()) {
@@ -309,11 +355,15 @@ public class CopilotServiceImpl implements CopilotService {
             }
         }
 
-        // Persist once all steps finish, then emit done
+        // Persist once all steps finish, save execution steps asynchronously, then emit done
         Flux<ServerSentEvent<String>> finalizeFlux = Flux.defer(() -> {
             memoryService.appendMessage(memoryKey, MessageRole.USER, question);
             if (!fullAnswer.isEmpty()) {
-                memoryService.appendMessage(memoryKey, MessageRole.ASSISTANT, fullAnswer.toString());
+                CopilotChatMessage savedAssistant =
+                        memoryService.appendMessage(memoryKey, MessageRole.ASSISTANT, fullAnswer.toString());
+                if (savedAssistant != null && savedAssistant.getId() != null) {
+                    aiExecutionStepService.saveStepsAsync(userId, conversationId, savedAssistant.getId(), steps);
+                }
             }
             return Flux.just(sseEvent("done", Map.of(
                     "conversationId", conversationId,
@@ -337,6 +387,10 @@ public class CopilotServiceImpl implements CopilotService {
             case ANALYTICS -> "Now analyzing your financial data...";
             case GENERAL -> "Now putting together the explanation...";
         };
+    }
+
+    private String formatIntentLabel(List<CopilotIntent> intents) {
+        return String.join(" -> ", intents.stream().map(Enum::name).toList());
     }
 
     /**

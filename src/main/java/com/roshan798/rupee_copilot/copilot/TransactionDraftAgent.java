@@ -14,6 +14,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +44,9 @@ public class TransactionDraftAgent {
     private final CategoryLookupTool categoryLookupTool;
     private final PendingCopilotActionRepo pendingActionRepo;
 
+    @Value("classpath:prompts/transaction-draft-system.st")
+    private Resource transactionDraftSystemPrompt;
+
     public TransactionDraftAgent(
             @Qualifier("geminiChatClient") ChatClient geminiChatClient,
             CategoryLookupTool categoryLookupTool,
@@ -68,22 +73,11 @@ public class TransactionDraftAgent {
     public DraftOutcome draft(Long userId, String conversationId, String question, List<Message> history) {
         LocalDate today = LocalDate.now();
 
-        // TODO: Move system prompt into a .st resource template (e.g. classpath:prompts/transaction-draft.st)
-        String systemPrompt = """
-                You extract a transaction draft (EXPENSE or INCOME) from the user's message and conversation history.
-                Today's date is %s.
-                - First call listCategories to get the user's real categories and match the closest categoryId & categoryName.
-                - Default date to today (%s) if not specified.
-                - Extract merchant if mentioned (e.g., "Domino's", "Swiggy", "Amazon"); otherwise leave it empty ("").
-                - Extract paymentMethod if mentioned; if not mentioned, default to UPI.
-                - If amount is missing, <= 0, or the transaction type/category is ambiguous, set missingField
-                  to a short description of what is missing (e.g. "amount", "category").
-                - Otherwise set missingField to "" (empty string). Never put the literal word "null" in missingField.
-                """.formatted(today, today);
-
         // Pass userId strictly via ToolContext so the LLM cannot override or guess another tenant's ID
         DraftTransaction draft = geminiChatClient.prompt()
-                .system(systemPrompt)
+                .system(s -> s.text(transactionDraftSystemPrompt)
+                        .param("today", today)
+                )
                 .messages(history)
                 .user(question)
                 .advisors(UsageTrackingAdvisor.context(userId, conversationId, "ACTION"))

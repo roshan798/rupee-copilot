@@ -29,6 +29,7 @@ public class CopilotController {
 
     private final CopilotService copilotService;
 
+
     @PostMapping("/ask")
     public ResponseEntity<ApiResponse<CopilotAskResponse>> ask(
             @AuthenticationPrincipal CustomUserDetails principal,
