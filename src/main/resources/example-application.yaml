@@ -1,0 +1,146 @@
+# Example configuration assembled from application.yaml and the dev/prod profiles.
+# This file is a reference; keep environment-specific secrets in environment variables.
+# For production, use the prod profile: disable prompt/completion observations and
+# Swagger, set COOKIE_SECURE=true, provide JWT_SECRET and CORS_ALLOWED_ORIGIN, use
+# DDL_AUTO=none, and reduce tracing sampling to 0.2.
+
+spring:
+  application:
+    name: rupee_copilot
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  config:
+    import: optional:file:.env[.properties]
+  devtools:
+    restart:
+      trigger-file: .reloadtrigger
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration
+      - org.springframework.ai.vectorstore.pgvector.autoconfigure.PgVectorStoreAutoConfiguration
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      idle-timeout: 30000
+      max-lifetime: 1800000
+      connection-timeout: 20000
+      initialization-fail-timeout: -1
+  data:
+    jpa:
+      repositories:
+        bootstrap-mode: deferred
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    open-in-view: false
+    show-sql: false
+    hibernate:
+      ddl-auto: ${DDL_AUTO:update}
+    properties:
+      hibernate:
+        format_sql: true
+        boot:
+          allow_jdbc_metadata_access: false
+        jdbc:
+          time_zone: UTC
+  ai:
+    model:
+      embedding:
+        text: google-genai
+    openai:
+      api-key: ${GROQ_API_KEY}
+      base-url: https://api.groq.com/openai/v1
+      chat:
+        replay-reasoning-content: false
+        options:
+          model: openai/gpt-oss-20b
+          temperature: 0.7
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY}
+        chat:
+          options:
+            model: gemini-3.5-flash-lite
+            temperature: 0.2
+        embedding:
+          api-key: ${GEMINI_API_KEY}
+          text:
+            options:
+              model: gemini-embedding-2
+              dimensions: 1536
+              task-type: RETRIEVAL_DOCUMENT
+    vectorstore:
+      pgvector:
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 1536
+        initialize-schema: true
+    chat:
+      observations:
+        include-prompt: true
+        include-completion: true
+        include-error-logging: true
+
+security:
+  jwt:
+    secret-key: ${JWT_SECRET}
+    access-token-expiration-ms: 900000
+    refresh-token-expiration-ms: 604800000
+  cookie:
+    secure: ${COOKIE_SECURE:false}
+  cors:
+    allowed-origins:
+      - http://localhost:3000
+      - http://localhost:5173
+      # For production, replace with: ${CORS_ALLOWED_ORIGIN}
+
+server:
+  port: ${PORT:8080}
+
+springdoc:
+  swagger-ui:
+    enabled: true
+    csrf:
+      enabled: true
+      cookie-name: XSRF-TOKEN
+      header-name: X-XSRF-TOKEN
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+    logging:
+      export:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${LANGFUSE_OTEL_ENDPOINT:https://jp.cloud.langfuse.com/api/public/otel/v1/traces}
+          headers:
+            Authorization: Basic ${LANGFUSE_AUTH_BASE64}
+            x-langfuse-ingestion-version: "4"
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,startup
+  tracing:
+    sampling:
+      probability: 1.0
+
+logging:
+  level:
+    root: INFO
+    com.roshan798.rupee_copilot: DEBUG
+    org.springframework.ai: INFO
+    org.springframework.ai.chat.client.advisor: DEBUG
+    org.springframework.ai.model.tool: DEBUG
+    org.springframework.ai.tool: DEBUG
+    io.opentelemetry: INFO
+    io.opentelemetry.extension.trace.propagation: WARN
+    org.springframework.boot.actuate.autoconfigure.tracing: INFO
