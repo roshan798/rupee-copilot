@@ -14,6 +14,7 @@ import com.roshan798.rupee_copilot.entity.PendingCopilotAction.ActionType;
 import com.roshan798.rupee_copilot.repository.CopilotConversationRepo;
 import com.roshan798.rupee_copilot.repository.PendingCopilotActionRepo;
 import com.roshan798.rupee_copilot.service.AiExecutionStepService;
+import com.roshan798.rupee_copilot.service.AiUsageLimitService;
 import com.roshan798.rupee_copilot.service.CopilotService;
 import com.roshan798.rupee_copilot.service.ExpenseService;
 import lombok.RequiredArgsConstructor;
@@ -52,6 +53,7 @@ public class CopilotServiceImpl implements CopilotService {
     private final ExpenseService expenseService;
     private final CopilotConversationRepo conversationRepo;
     private final AiExecutionStepService aiExecutionStepService;
+    private final AiUsageLimitService aiUsageLimitService;
     private final ObjectMapper objectMapper;
 
     /**
@@ -63,6 +65,7 @@ public class CopilotServiceImpl implements CopilotService {
      */
     @Override
     public CopilotAskResponse ask(Long userId, CopilotAskRequest request) {
+        aiUsageLimitService.assertWithinQuota(userId);
         String question = request.question().trim();
         boolean isNew = request.conversationId() == null || request.conversationId().isBlank();
         String conversationId = resolveOrCreateConversation(userId, request.conversationId(), question, isNew);
@@ -270,6 +273,7 @@ public class CopilotServiceImpl implements CopilotService {
      */
     @Override
     public Flux<ServerSentEvent<String>> askStream(Long userId, CopilotAskRequest request) {
+        aiUsageLimitService.assertWithinQuota(userId);
         String question = request.question().trim();
         boolean isNew = request.conversationId() == null || request.conversationId().isBlank();
         String conversationId = resolveOrCreateConversation(userId, request.conversationId(), question, isNew);
